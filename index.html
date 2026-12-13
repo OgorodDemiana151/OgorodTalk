@@ -106,6 +106,24 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
 .status{margin-top:12px;font-size:.9rem;min-height:1.2em}
 .status.err{color:var(--danger)}.status.ok{color:var(--accent)}
 @media(max-width:560px){.hero{padding-top:44px}.userchip b{max-width:100px}nav a.link{display:none}}
+
+.app{display:grid;grid-template-columns:280px 1fr;gap:14px;padding:18px 20px;height:calc(100vh - 62px);height:calc(100dvh - 62px)}
+.side,.pane{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.side form{padding:10px}.list{overflow:auto;flex:1}
+.item{display:flex;gap:10px;align-items:center;padding:10px 12px;color:var(--text)}.item:hover,.item.on{background:var(--bg2);text-decoration:none}
+.item div{min-width:0;flex:1}.item small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av{width:42px;height:42px;border-radius:30%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:800;flex:none;object-fit:cover}
+.av.xl{width:128px;height:128px;font-size:3.5rem}
+.badge{background:var(--accent);color:var(--accent-ink);border-radius:99px;padding:0 7px;font-size:.75rem;font-weight:700}
+.head{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--text)}
+.feed{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:6px}
+.b{max-width:75%;align-self:flex-start;background:var(--bg2);border:1px solid var(--line);border-radius:16px 16px 16px 4px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.b.me{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-radius:16px 16px 4px 16px}
+.b small{display:block;opacity:.65;font-size:.7rem;text-align:right}
+.send{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}.note{padding:4px 14px;color:var(--warn);font-size:.85rem}
+.prof{margin:auto;text-align:center;padding:24px;overflow:auto}.prof .av{margin:0 auto 12px}.prof p{white-space:pre-wrap;overflow-wrap:anywhere;max-width:420px}
+.sw{width:26px;height:26px;border-radius:50%;border:2px solid var(--text);cursor:pointer;margin:4px}
+@media(max-width:700px){.app{grid-template-columns:1fr;padding:8px}.app.open .side,.app:not(.open) .pane{display:none}.brand{font-size:0}}
 </style>
 </head>
 <body>
@@ -114,6 +132,7 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
   <div class="wrap bar">
     <a class="brand" href="#top"><span class="logo">🌱</span>Ogorod Talk</a>
     <nav>
+      <a class="btn small hide" data-in href="#chats">💬 Chats</a><a class="btn small hide" data-in href="#me">👤 Profile</a>
       <a class="link" href="#download">Download</a>
       <a class="link" href="#about">About</a>
       <span id="authSlot">
@@ -184,6 +203,10 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
     </section>
   </div>
 </main>
+<div id="app" class="wrap app hide">
+  <aside class="side"><form id="find"><input id="findName" placeholder="Find by username" maxlength="21" aria-label="Find by username"></form><div class="list" id="list"></div></aside>
+  <div class="pane" id="pane"></div>
+</div>
 
 <footer>
   <div class="wrap foot">
@@ -405,7 +428,9 @@ async function sb(path,body,token){
 function loadSession(){ try{ return JSON.parse(localStorage.getItem(SESSION_KEY)||"null"); }catch(e){ return null; } }
 function saveSession(s){ try{ s?localStorage.setItem(SESSION_KEY,JSON.stringify(s)):localStorage.removeItem(SESSION_KEY); }catch(e){} }
 
-async function getValidSession(){
+var refreshing=null;
+function getValidSession(){ if(!refreshing) refreshing=freshSession().finally(function(){refreshing=null;}); return refreshing; }
+async function freshSession(){
   var s=loadSession(); if(!s||!s.access_token) return null;
   if(Date.now()/1000 < s.expires_at-60) return s;
   if(!s.refresh_token){ saveSession(null); return null; }
@@ -431,6 +456,7 @@ async function fetchUsername(s){
 
 async function renderAuth(){
   var s=await getValidSession();
+  appAuth(s);
   if(!s){ $("openAuth").classList.remove("hide"); $("userChip").classList.add("hide"); return; }
   $("openAuth").classList.add("hide"); $("userChip").classList.remove("hide");
   $("userName").textContent=s.email||"Signed in";
@@ -498,7 +524,7 @@ $("verifyBtn").addEventListener("click",async function(){
     saveSession({access_token:r.data.access_token,refresh_token:r.data.refresh_token||"",
       expires_at:Date.now()/1000+(parseInt(r.data.expires_in,10)||3600),user_id:u.id||"",email:u.email||pendingEmail});
     status("Signed in ✓","ok");
-    setTimeout(function(){ dlg.close(); resetSteps(); renderAuth(); },500);
+    setTimeout(function(){ dlg.close(); resetSteps(); location.hash="#chats"; renderAuth(); },500);
     return;
   }
   status(r.status===0?"Could not reach the server. Check your connection and try again.":
@@ -510,10 +536,203 @@ $("logoutBtn").addEventListener("click",async function(){
   var s=loadSession();
   saveSession(null); // sign out locally first; this never deletes the account
   renderAuth();
-  if(s&&s.access_token){ sb("/auth/v1/logout?scope=local",{},s.access_token); }
+  if(s&&s.access_token){ await sb("/rest/v1/rpc/set_offline",{},s.access_token); sb("/auth/v1/logout?scope=local",{},s.access_token); }
 });
 
 window.addEventListener("storage",function(e){ if(e.key===SESSION_KEY) renderAuth(); });
+
+/* ================= WEB APP: profiles and chat (existing Supabase API only) ================= */
+var NAME=/^[a-z0-9_]{3,20}$/, S=fresh(""), busy=false, ticks=0;
+function fresh(uid){ return {uid:uid,me:null,msgs:new Map(),last:0,people:{},online:{},badges:{},cost:{},draft:{},ready:false,error:""}; }
+async function api(path,body,method){
+  var s=await getValidSession(); if(!s) return {ok:false};
+  try{
+    var r=await fetch(SUPABASE_URL+"/rest/v1/"+path,{method:method||(body?"POST":"GET"),body:body?JSON.stringify(body):undefined,
+      headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+s.access_token,"Content-Type":"application/json",Prefer:"return=representation"}});
+    var d=await r.json().catch(function(){return null;});
+    return {ok:r.ok,status:r.status,data:d};
+  }catch(e){ return {ok:false,status:0}; }
+}
+function el(tag,cls,text){ var e=document.createElement(tag); if(cls)e.className=cls; if(text!=null)e.textContent=text; return e; }
+function link(cls,href,text){ var a=el("a",cls,text); a.href=href; return a; }
+function route(){ var h=location.hash.slice(1).split("/"); return {v:["chats","chat","me","u"].indexOf(h[0])>-1?h[0]:"",n:NAME.test(h[1]||"")?h[1]:""}; }
+function avatar(name,xl){
+  var p=S.people[name]||{}, ok=p.avatar&&/^[A-Za-z0-9+\/=]+$/.test(p.avatar);
+  var e=el(ok?"img":"span","av"+(xl?" xl":""),ok?null:name.charAt(0).toUpperCase());
+  if(ok){ e.src="data:image/jpeg;base64,"+p.avatar; e.alt=""; }
+  return e;
+}
+function title(name){
+  var b=S.badges[name]||[];
+  return ((S.people[name]||{}).display_name||"@"+name)+(b.indexOf("pin")>-1?" 📍":"")+(b.indexOf("verified")>-1?" ✅":"");
+}
+function presence(name){
+  var p=S.online[name]; if(!p||p.hidden||p.age_seconds==null) return "";
+  var a=p.age_seconds; if(a<=45) return p.afk?"🌙 Away":"🟢 Online";
+  return "Last seen "+(a<3600?Math.max(1,a/60|0)+" min ago":a<86400?(a/3600|0)+" h ago":(a/86400|0)+" d ago");
+}
+function peerOf(m){ return m.sender===S.me?m.recipient:m.sender; }
+function chats(){
+  var c={}; Array.from(S.msgs.values()).sort(function(a,b){return a.id-b.id;}).forEach(function(m){ (c[peerOf(m)]=c[peerOf(m)]||[]).push(m); });
+  return c;
+}
+async function loadPeople(names){
+  names=names.filter(function(n){return NAME.test(n)&&!S.people[n];}); if(!names.length) return;
+  var r=await api("profiles?select=id,username,display_name,bio,avatar&username=in.("+names.join(",")+")");
+  if(r.ok) r.data.forEach(function(p){ S.people[p.username]=p; });
+}
+async function tick(){
+  var st=S; if(busy||!st.uid||document.hidden||!route().v) return; busy=true;
+  try{
+    if(!st.me || ticks%10===0){
+      var me=await api("profiles?select=username&id=eq."+encodeURIComponent(st.uid));
+      if(st!==S) return;
+      if(me.ok&&me.data[0]){
+        if(st.me&&st.me!==me.data[0].username){ S=fresh(st.uid); return; }
+        st.me=me.data[0].username;
+      }
+    }
+    if(!st.me){ st.error="Could not load your profile. Retrying…"; return draw(); }
+    for(var i=0;i<100;i++){
+      var r=await api("messages?select=*&id=gt."+st.last+"&order=id.asc&limit=200");
+      if(st!==S) return;
+      st.error=r.ok?"":"Could not load messages. Retrying…";
+      if(!r.ok||!r.data.length) break;
+      r.data.forEach(function(m){ st.msgs.set(m.id,m); st.last=m.id; });
+      if(st.ready) break;
+    }
+    if(!st.error) st.ready=true;
+    var names=Object.keys(chats()), rt=route();
+    if(rt.n&&names.indexOf(rt.n)<0) names.push(rt.n);
+    await loadPeople(names.concat(st.me));
+    if(ticks%7===0||(rt.n&&!st.online[rt.n])){
+      var p=await api("rpc/presence_ping",{p_usernames:names.slice(0,200)});
+      if(p.ok&&p.data) p.data.forEach(function(x){ st.online[x.username]=x; });
+      var b=await api("rpc/get_badges",{p_usernames:names.concat(st.me).slice(0,200)});
+      if(b.ok&&b.data){ st.badges={}; b.data.forEach(function(x){ (st.badges[x.username]=st.badges[x.username]||[]).push(x.badge); }); }
+    }
+    if(rt.v==="chat"&&rt.n&&!st.cost[rt.n]){
+      var c=await api("rpc/get_message_cost",{p_username:rt.n});
+      if(c.ok) st.cost[rt.n]=c.data||{}; else if(c.status===404) st.cost[rt.n]={};
+    }
+    if(rt.v==="chat"&&st===S){
+      var unread=(chats()[rt.n]||[]).filter(function(m){return m.recipient===st.me&&!m.read_at;}).map(function(m){return m.id;}).slice(-200);
+      if(unread.length){ var d=await api("rpc/mark_messages_read",{p_ids:unread}); if(d.ok) unread.forEach(function(id){st.msgs.get(id).read_at=true;}); }
+      var sent=(chats()[rt.n]||[]).filter(function(m){return m.sender===st.me&&!m.read_at;}).map(function(m){return m.id;}).slice(-200);
+      if(sent.length){ var q=await api("messages?select=id,read_at&read_at=not.is.null&id=in.("+sent.join(",")+")"); if(q.ok) q.data.forEach(function(x){ if(st.msgs.has(x.id)) st.msgs.get(x.id).read_at=x.read_at; }); }
+    }
+    ticks++; if(st===S) draw();
+  } finally { busy=false; }
+}
+function drawList(){
+  var c=chats(), box=$("list"), rt=route(); box.textContent="";
+  Object.keys(c).sort(function(a,b){return c[b][c[b].length-1].id-c[a][c[a].length-1].id;}).forEach(function(n){
+    var a=link("item"+(rt.n===n?" on":""),"#chat/"+n), mid=el("div"), last=c[n][c[n].length-1];
+    mid.append(el("b","",title(n)),el("small","",last.message_type&&last.message_type!=="text"?"📎 "+(last.file_name||"File"):last.body));
+    a.append(avatar(n),mid);
+    var k=c[n].filter(function(m){return m.recipient===S.me&&!m.read_at;}).length; if(k) a.append(el("span","badge",k));
+    box.append(a);
+  });
+  if(!box.firstChild) box.append(el("p","note",S.error||(S.ready?"No chats yet. Find a friend by username above.":"Loading…")));
+}
+async function openFile(m){
+  var s=await getValidSession(); if(!s||!/^[0-9a-f\-\/]+\.[a-z0-9]{1,8}$/.test(m.file_path||"")) return;
+  var r=await fetch(SUPABASE_URL+"/storage/v1/object/authenticated/chat-files/"+m.file_path,{headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+s.access_token}}).catch(function(){});
+  if(!r||!r.ok){ alert("Could not download this file."); return; }
+  var a=link("",URL.createObjectURL(await r.blob())); a.download=m.file_name||"file"; a.click();
+}
+function drawFeed(){
+  var f=$("feed"), n=route().n; if(!f) return;
+  var end=!f.childElementCount||f.scrollHeight-f.scrollTop-f.clientHeight<80;
+  f.textContent="";
+  (chats()[n]||[]).forEach(function(m){
+    var mine=m.sender===S.me, b=el("div","b"+(mine?" me":""));
+    if(m.message_type&&m.message_type!=="text"){ var x=el("button","btn small","📎 "+(m.file_name||"File")); x.onclick=function(){openFile(m);}; b.append(x); }
+    else b.append(m.body);
+    b.append(el("small","",new Date(m.created_at).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})+(mine?(m.read_at?" ✓✓":" ✓"):"")));
+    f.append(b);
+  });
+  if(end) f.scrollTop=f.scrollHeight;
+  $("who").textContent=title(n); $("state").textContent=presence(n);
+  var c=S.cost[n], note=S.error;
+  if(c&&c.allowed===false) note="🚫 This user does not accept messages from you.";
+  else if(c&&c.price>0) note="Every message to this user costs "+c.price+" Leaves.";
+  if(n==="ogorodai") note="OgorodAI answers only in the Windows app.";
+  $("note").textContent=note;
+  $("sendBtn").disabled=!S.me||!c||c.allowed===false||n==="ogorodai"||n===S.me;
+}
+function chatView(n){
+  var head=link("head","#u/"+n), t=el("div"), who=el("b"), state=el("small"); who.id="who"; state.id="state"; state.style.display="block";
+  t.append(who,state); head.append(avatar(n),t);
+  var back=link("btn small","#chats","← Chats"), feed=el("div","feed"), note=el("div","note"), form=el("form","send"), i=el("input"), b=el("button","btn primary","Send");
+  feed.id="feed"; note.id="note"; b.id="sendBtn"; i.placeholder="Message"; i.maxLength=4000; i.value=S.draft[n]||"";
+  i.oninput=function(){S.draft[n]=i.value;};
+  var emo=el("button","btn","🌱"); emo.type="button"; emo.title="Add emoji"; emo.onclick=function(){ i.value+="🌱"; i.oninput(); i.focus(); };
+  form.append(emo,i,b);
+  form.onsubmit=async function(e){
+    e.preventDefault(); var st=S, text=i.value.trim(), c=st.cost[n];
+    if(!text||b.disabled) return;
+    if(c.price>0&&!confirm("Send this message for "+c.price+" Leaves?")) return;
+    b.disabled=true;
+    var r=await api("messages",{sender:st.me,recipient:n,body:text});
+    if(st!==S) return;
+    b.disabled=false;
+    if(!r.ok||!r.data||!r.data[0]){ alert((r.data&&r.data.message)||"The message was not sent."); return; }
+    st.msgs.set(r.data[0].id,r.data[0]); i.value=st.draft[n]=""; delete st.cost[n]; api("rpc/touch_activity",{}); draw(); tick();
+  };
+  $("pane").append(back,head,feed,note,form);
+}
+var shown="";
+function draw(){
+  var rt=route(), on=!!(S.uid&&rt.v);
+  $("app").classList.toggle("hide",!on); $("top").classList.toggle("hide",on); document.querySelector("footer").classList.toggle("hide",on);
+  if(!on){ shown=""; return; }
+  $("app").classList.toggle("open",rt.v!=="chats");
+  drawList();
+  var name=rt.v==="me"?S.me:rt.n, p=S.people[name];
+  var key=rt.v+"/"+name+(rt.v==="chat"?"":JSON.stringify([p,S.badges[name],presence(name||""),S.error]));
+  if(key!==shown){
+    shown=key; var pane=$("pane"); pane.textContent="";
+    if(rt.v==="chat"&&rt.n) chatView(rt.n);
+    else if(rt.v==="chats") pane.append(el("div","prof","🌱 Pick a chat to start talking."));
+    else{
+      var box=el("div","prof");
+      if(!p) box.append(el("p","",S.error||"Loading… If nothing appears, check the username."));
+      else{
+        box.append(avatar(name,true),el("h2","",title(name)),el("div","meta","@"+name+" "+presence(name)),el("p","",p.bio||"No description yet."));
+        if(rt.v==="u"&&name!==S.me) box.append(link("btn primary","#chat/"+name,"Write a message"));
+      }
+      if(rt.v==="me"){
+        box.append(el("p","meta",(loadSession()||{}).email||""),el("p","meta","Site color"));
+        ["#3ddc84","#60a5fa","#c084fc","#f472b6","#fb923c"].forEach(function(c){ var w=el("button","sw"); w.style.background=c; w.title=c; w.onclick=function(){paint(c);}; box.append(w); });
+      }
+      box.append(el("p","")); box.append(link("btn small","#chats","← Chats"));
+      pane.append(box);
+    }
+  }
+  if(rt.v==="chat") drawFeed();
+}
+function paint(c){ ["--accent","--accent2"].forEach(function(v){document.documentElement.style.setProperty(v,c);}); try{localStorage.setItem("ogt_color",c);}catch(e){} }
+try{ var saved=localStorage.getItem("ogt_color"); if(saved) paint(saved); }catch(e){}
+function appAuth(s){
+  var uid=s?s.user_id:"";
+  if(uid!==S.uid){ S=fresh(uid); shown=""; }
+  document.querySelectorAll("[data-in]").forEach(function(e){e.classList.toggle("hide",!uid);});
+  draw(); tick();
+}
+$("find").onsubmit=async function(e){
+  e.preventDefault(); var n=$("findName").value.trim().toLowerCase().replace(/^@/,"");
+  if(!NAME.test(n)){ alert("Username: 3–20 characters, a-z, 0-9 and _."); return; }
+  var r=await api("profiles?select=username&username=eq."+n);
+  if(r.ok&&r.data.length){ $("findName").value=""; location.hash="#u/"+n; }
+  else alert(r.ok?"User @"+n+" was not found.":"Could not search. Try again.");
+};
+window.addEventListener("hashchange",function(){
+  draw(); tick();
+  if(!route().v){ var t=$(location.hash.slice(1)); if(t) t.scrollIntoView(); }
+  else if(!S.uid) $("openAuth").click();
+});
+setInterval(tick,3000);
 
 loadRelease();
 renderAuth();
