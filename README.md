@@ -17,12 +17,6 @@ A place to chat with friends, customize your profile, share files, and enjoy bui
 - 🔄 **Automatic Updates** — check for and install new versions.
 - 🏅 **Special Badges** — profile badges for recognized users.
 
-## 💻 Platform
-
-- Windows desktop application
-- Built with Python and PySide6
-- Powered by Supabase
-
 ## 🌐 Links
 
 - **Website:** https://ogoroddemiana151.github.io/OgorodTalk/
