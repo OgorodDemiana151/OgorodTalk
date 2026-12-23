@@ -87,6 +87,11 @@ h2{font-size:1.6rem;margin:0 0 6px;letter-spacing:-.01em}
 footer{border-top:1px solid var(--line);margin-top:30px;padding:26px 0;color:var(--muted);font-size:.9rem}
 .foot{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between}
 
+.choices{display:grid;gap:10px;margin-top:18px}
+.choices .btn{width:100%;justify-content:space-between;flex-wrap:wrap;text-align:left}
+.choices .btn small{font-weight:400;font-size:.85rem;opacity:.8}
+.choices a[aria-disabled="true"]{opacity:.55;cursor:not-allowed;transform:none;border-color:var(--line)}
+
 /* auth dialog */
 dialog{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:20px;padding:0;width:min(420px,calc(100vw - 32px));box-shadow:0 30px 80px rgba(0,0,0,.6)}
 dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
@@ -157,14 +162,25 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
           <div class="dl-top">
             <div>
               <div class="ver" id="relVer"></div>
-              <div class="meta"><span id="relDate"></span> · <span id="relSize"></span> · Windows</div>
+              <div class="meta"><span id="relDate"></span> · Windows</div>
             </div>
-            <a class="btn primary big" id="dlBtn" href="#" rel="noopener">⬇ Download OgorodTalk.exe</a>
+            <button class="btn primary big" id="dlBtn" type="button" aria-expanded="false" aria-controls="dlChoices">⬇ Download</button>
           </div>
-          <div class="row">
-            <div class="label">SHA256</div>
-            <div class="hash"><code id="relHash"></code><button class="btn small" id="copyHash" type="button">Copy</button></div>
-            <div class="meta" id="hashNote" style="margin-top:6px"></div>
+          <div class="choices hide" id="dlChoices">
+            <a class="btn" id="dlWin10" rel="noopener"><span>Download for Windows 11/10</span><small id="infoWin10"></small></a>
+            <a class="btn" id="dlWin7" rel="noopener"><span>Download for Windows 7</span><small id="infoWin7"></small></a>
+            <button class="btn" type="button" disabled><span>Android — Coming Soon</span></button>
+            <div class="meta">The Windows 7 version is for older 64-bit PCs with Service Pack 1. Windows 7 no longer gets security updates.</div>
+          </div>
+          <div class="row hide" id="hashRowWin10">
+            <div class="label">SHA256, Windows 11/10</div>
+            <div class="hash"><code id="relHashWin10"></code><button class="btn small" id="copyHashWin10" type="button">Copy</button></div>
+            <div class="meta" id="hashNoteWin10" style="margin-top:6px"></div>
+          </div>
+          <div class="row hide" id="hashRowWin7">
+            <div class="label">SHA256, Windows 7</div>
+            <div class="hash"><code id="relHashWin7"></code><button class="btn small" id="copyHashWin7" type="button">Copy</button></div>
+            <div class="meta" id="hashNoteWin7" style="margin-top:6px"></div>
           </div>
           <div class="row" id="notesRow">
             <div class="label">What's new</div>
@@ -196,7 +212,8 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
       <div class="card">
         <ol class="steps">
           <li>Open PowerShell in the folder with the downloaded file.</li>
-          <li>Run <code style="font-family:var(--mono);color:var(--text)">Get-FileHash .\OgorodTalk.exe -Algorithm SHA256</code></li>
+          <li>Windows 11/10: run <code style="font-family:var(--mono);color:var(--text)">Get-FileHash .\OgorodTalk.exe -Algorithm SHA256</code></li>
+          <li>Windows 7: run <code style="font-family:var(--mono);color:var(--text)">certutil -hashfile OgorodTalk-Win7.exe SHA256</code> (ignore any spaces in the result).</li>
           <li>Compare the result with the SHA256 shown above. They must match exactly.</li>
         </ol>
       </div>
@@ -248,8 +265,9 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
 /* ---------- Configuration (taken from ogorodtalk.py) ---------- */
 var REPO_OWNER = "OgorodDemiana151";
 var REPO_NAME  = "OgorodTalk";
-var ASSET_NAME = "OgorodTalk.exe";            // exact asset name used by the app's updater
-var SHA_NAME   = ASSET_NAME + ".sha256";      // checksum asset next to it
+// Exact asset names in the release. Each may have a "<name>.sha256" file next to it.
+var BUILDS = {Win10:"OgorodTalk.exe",          // used by the Windows 10/11 app's updater
+              Win7:"OgorodTalk-Win7.exe"};
 var SUPABASE_URL = "https://jhpglhciwmtbbhopwizd.supabase.co";
 var SUPABASE_KEY = "sb_publishable_FBgKLkDRgNzhjFtxUZCi4Q_bURZb_45"; // public (publishable) key — safe in frontend
 
@@ -346,47 +364,56 @@ async function loadRelease(){
     show("msg","No stable release is published yet.","warn"); return;
   }
   var assets=Array.isArray(release.assets)?release.assets:[];
-  var exe=null, sha=null;
-  assets.forEach(function(a){
-    if(!a || typeof a.name!=="string") return;
-    if(a.state && a.state!=="uploaded") return;
-    if(a.name===ASSET_NAME) exe=a;
-    else if(a.name===SHA_NAME) sha=a;
-  });
+  function find(name){
+    return assets.filter(function(a){ return a && a.name===name && (!a.state||a.state==="uploaded"); })[0]||null;
+  }
   var tag=release.tag_name||"";
-  if(!exe || !okUrl(exe.browser_download_url)){
-    show("msg","Version "+(tag||"?")+" is published, but "+ASSET_NAME+" is missing from it. Please open the release page on GitHub.","warn");
+  var keys=Object.keys(BUILDS);
+  var found=keys.map(function(k){ var a=find(BUILDS[k]); return a&&okUrl(a.browser_download_url)?a:null; });
+  if(!found[0] && !found[1]){
+    show("msg","Version "+(tag||"?")+" is published, but it has no Windows download. Please open the release page on GitHub.","warn");
     appendReleasesLink(release.html_url); return;
   }
-
-  /* SHA256: checksum file first; GitHub's own asset digest as fallback / cross-check */
-  var fileHash=null, apiHash=null, problem="";
-  if(typeof exe.digest==="string" && /^sha256:[0-9a-f]{64}$/i.test(exe.digest)) apiHash=exe.digest.slice(7).toLowerCase();
-  if(sha && okUrl(sha.browser_download_url)){
-    try{
-      var sr=await fetch(sha.browser_download_url);
-      if(sr.ok){ fileHash=parseSha(decodeBytes(await sr.arrayBuffer()),ASSET_NAME); }
-    }catch(e){}
-  }
-  var hash=fileHash||apiHash, note="";
-  if(fileHash && apiHash && fileHash!==apiHash){
-    problem="warn"; note="⚠ The checksum file and GitHub's own digest do not match. Do not use this build until it is checked.";
-  }else if(fileHash){ note="From "+SHA_NAME+(apiHash?" (confirmed by GitHub)":""); }
-  else if(apiHash){ note="Provided by GitHub for this file ("+SHA_NAME+" could not be read from the browser)."; }
+  await Promise.all(keys.map(function(k,i){ return showBuild(k,found[i],find(BUILDS[k]+".sha256"),fromCache); }));
 
   $("relVer").textContent=tag||release.name||"";
   $("relDate").textContent=fmtDate(release.published_at||release.created_at);
-  $("relSize").textContent=fmtSize(exe.size||0);
-  $("dlBtn").href=exe.browser_download_url;
   $("relLink").href=(typeof release.html_url==="string" && release.html_url.indexOf(REPO_URL)===0)?release.html_url:REPO_URL+"/releases/latest";
-  $("relHash").textContent=hash||"SHA256 is not available for this release.";
-  $("copyHash").classList.toggle("hide",!hash);
-  var hn=$("hashNote"); hn.textContent=note+(fromCache?" (showing saved data — GitHub is unreachable right now)":""); hn.style.color=problem?"var(--warn)":"";
   var body=(release.body||"").replace(/\r\n?/g,"\n").trim();
   if(body.length>2000) body=body.slice(0,2000).trimEnd()+"…";
   $("notesRow").classList.toggle("hide",!body);
   $("relNotes").textContent=body;
   show("ok");
+}
+
+async function showBuild(key,exe,sha,fromCache){
+  var btn=$("dlWin10".replace("Win10",key)), name=BUILDS[key];
+  $("hashRow"+key).classList.toggle("hide",!exe);
+  if(!exe){
+    btn.removeAttribute("href"); btn.setAttribute("aria-disabled","true");
+    $("info"+key).textContent="Not published yet"; return;
+  }
+  btn.href=exe.browser_download_url; btn.removeAttribute("aria-disabled");
+  $("info"+key).textContent=fmtSize(exe.size||0);
+
+  /* SHA256: checksum file first; GitHub's own asset digest as fallback / cross-check */
+  var fileHash=null, apiHash=null, problem=false;
+  if(typeof exe.digest==="string" && /^sha256:[0-9a-f]{64}$/i.test(exe.digest)) apiHash=exe.digest.slice(7).toLowerCase();
+  if(sha && okUrl(sha.browser_download_url)){
+    try{
+      var sr=await fetch(sha.browser_download_url);
+      if(sr.ok){ fileHash=parseSha(decodeBytes(await sr.arrayBuffer()),name); }
+    }catch(e){}
+  }
+  var hash=fileHash||apiHash, note="";
+  if(fileHash && apiHash && fileHash!==apiHash){
+    problem=true; note="⚠ The checksum file and GitHub's own digest do not match. Do not use this build until it is checked.";
+  }else if(fileHash){ note="From "+name+".sha256"+(apiHash?" (confirmed by GitHub)":""); }
+  else if(apiHash){ note="Provided by GitHub for this file ("+name+".sha256 could not be read from the browser)."; }
+
+  $("relHash"+key).textContent=hash||"SHA256 is not available for this file.";
+  $("copyHash"+key).classList.toggle("hide",!hash);
+  var hn=$("hashNote"+key); hn.textContent=note+(fromCache?" (showing saved data — GitHub is unreachable right now)":""); hn.style.color=problem?"var(--warn)":"";
 }
 function appendReleasesLink(url){
   var a=document.createElement("a");
@@ -395,11 +422,17 @@ function appendReleasesLink(url){
   var m=$("relMsg"); m.appendChild(document.createElement("br")); m.appendChild(a);
 }
 
-$("copyHash").addEventListener("click",async function(){
-  var t=$("relHash").textContent, b=this;
-  try{ await navigator.clipboard.writeText(t); }
-  catch(e){ var s=window.getSelection(),r=document.createRange(); r.selectNodeContents($("relHash")); s.removeAllRanges(); s.addRange(r); try{document.execCommand("copy");}catch(_){} }
-  b.textContent="Copied ✓"; setTimeout(function(){b.textContent="Copy";},1800);
+$("dlBtn").addEventListener("click",function(){
+  var open=!$("dlChoices").classList.toggle("hide");
+  this.setAttribute("aria-expanded",String(open));
+});
+["Win10","Win7"].forEach(function(key){
+  $("copyHash"+key).addEventListener("click",async function(){
+    var code=$("relHash"+key), b=this;
+    try{ await navigator.clipboard.writeText(code.textContent); }
+    catch(e){ var s=window.getSelection(),r=document.createRange(); r.selectNodeContents(code); s.removeAllRanges(); s.addRange(r); try{document.execCommand("copy");}catch(_){} }
+    b.textContent="Copied ✓"; setTimeout(function(){b.textContent="Copy";},1800);
+  });
 });
 
 /* ================= AUTH (Supabase email-code, same flow as the app) ================= */
