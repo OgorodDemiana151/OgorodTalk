@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ogorod Talk</title>
-<meta name="description" content="Ogorod Talk — a desktop messenger for Windows. Download the latest version.">
+<meta name="description" content="Ogorod Talk — a messenger for Windows and Android. Download the latest version.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🌱%3C/text%3E%3C/svg%3E">
 <style>
 :root{
@@ -153,7 +153,7 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
     <div class="hero">
       <div class="pill fade">Messenger for Windows</div>
       <h1 class="fade d1">Talk in your own <span>garden</span>.</h1>
-      <p class="lead fade d2">Ogorod Talk is a desktop messenger. Download the latest version below — it is always the newest stable release.</p>
+      <p class="lead fade d2">Ogorod Talk is a messenger for Windows and Android. Download the latest version below — it is always the newest stable release.</p>
 
       <div class="card dl fade d3" id="download">
         <div id="relLoading"><div class="skel" style="width:40%"></div><div class="skel" style="width:70%"></div><div class="skel"></div></div>
@@ -162,14 +162,14 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
           <div class="dl-top">
             <div>
               <div class="ver" id="relVer"></div>
-              <div class="meta"><span id="relDate"></span> · Windows</div>
+              <div class="meta"><span id="relDate"></span> · Windows, Android</div>
             </div>
             <button class="btn primary big" id="dlBtn" type="button" aria-expanded="false" aria-controls="dlChoices">⬇ Download</button>
           </div>
           <div class="choices hide" id="dlChoices">
             <a class="btn" id="dlWin10" rel="noopener"><span>Download for Windows 11/10</span><small id="infoWin10"></small></a>
             <a class="btn" id="dlWin7" rel="noopener"><span>Download for Windows 7</span><small id="infoWin7"></small></a>
-            <button class="btn" type="button" disabled><span>Android — Coming Soon</span></button>
+            <a class="btn" id="dlAndroid" rel="noopener"><span>Download for Android</span><small id="infoAndroid"></small></a>
             <div class="meta">The Windows 7 version is for older 64-bit PCs with Service Pack 1. Windows 7 no longer gets security updates.</div>
           </div>
           <div class="row hide" id="hashRowWin10">
@@ -181,6 +181,11 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
             <div class="label">SHA256, Windows 7</div>
             <div class="hash"><code id="relHashWin7"></code><button class="btn small" id="copyHashWin7" type="button">Copy</button></div>
             <div class="meta" id="hashNoteWin7" style="margin-top:6px"></div>
+          </div>
+          <div class="row hide" id="hashRowAndroid">
+            <div class="label">SHA256, Android</div>
+            <div class="hash"><code id="relHashAndroid"></code><button class="btn small" id="copyHashAndroid" type="button">Copy</button></div>
+            <div class="meta" id="hashNoteAndroid" style="margin-top:6px"></div>
           </div>
           <div class="row" id="notesRow">
             <div class="label">What's new</div>
@@ -214,6 +219,7 @@ input.code{letter-spacing:.35em;text-align:center;font-family:var(--mono);font-s
           <li>Open PowerShell in the folder with the downloaded file.</li>
           <li>Windows 11/10: run <code style="font-family:var(--mono);color:var(--text)">Get-FileHash .\OgorodTalk.exe -Algorithm SHA256</code></li>
           <li>Windows 7: run <code style="font-family:var(--mono);color:var(--text)">certutil -hashfile OgorodTalk-Win7.exe SHA256</code> (ignore any spaces in the result).</li>
+          <li>Android APK downloaded to your PC: run <code style="font-family:var(--mono);color:var(--text)">Get-FileHash .\OgorodTalk.apk -Algorithm SHA256</code></li>
           <li>Compare the result with the SHA256 shown above. They must match exactly.</li>
         </ol>
       </div>
@@ -267,7 +273,8 @@ var REPO_OWNER = "OgorodDemiana151";
 var REPO_NAME  = "OgorodTalk";
 // Exact asset names in the release. Each may have a "<name>.sha256" file next to it.
 var BUILDS = {Win10:"OgorodTalk.exe",          // used by the Windows 10/11 app's updater
-              Win7:"OgorodTalk-Win7.exe"};
+              Win7:"OgorodTalk-Win7.exe",
+              Android:"OgorodTalk.apk"};     // used by the Android app's updater
 var SUPABASE_URL = "https://jhpglhciwmtbbhopwizd.supabase.co";
 var SUPABASE_KEY = "sb_publishable_FBgKLkDRgNzhjFtxUZCi4Q_bURZb_45"; // public (publishable) key — safe in frontend
 
@@ -370,8 +377,8 @@ async function loadRelease(){
   var tag=release.tag_name||"";
   var keys=Object.keys(BUILDS);
   var found=keys.map(function(k){ var a=find(BUILDS[k]); return a&&okUrl(a.browser_download_url)?a:null; });
-  if(!found[0] && !found[1]){
-    show("msg","Version "+(tag||"?")+" is published, but it has no Windows download. Please open the release page on GitHub.","warn");
+  if(!found.some(Boolean)){
+    show("msg","Version "+(tag||"?")+" is published, but it has no download. Please open the release page on GitHub.","warn");
     appendReleasesLink(release.html_url); return;
   }
   await Promise.all(keys.map(function(k,i){ return showBuild(k,found[i],find(BUILDS[k]+".sha256"),fromCache); }));
@@ -426,7 +433,7 @@ $("dlBtn").addEventListener("click",function(){
   var open=!$("dlChoices").classList.toggle("hide");
   this.setAttribute("aria-expanded",String(open));
 });
-["Win10","Win7"].forEach(function(key){
+["Win10","Win7","Android"].forEach(function(key){
   $("copyHash"+key).addEventListener("click",async function(){
     var code=$("relHash"+key), b=this;
     try{ await navigator.clipboard.writeText(code.textContent); }
